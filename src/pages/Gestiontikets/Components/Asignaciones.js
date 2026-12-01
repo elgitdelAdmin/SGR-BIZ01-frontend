@@ -104,6 +104,7 @@ const Asignaciones = ({
   iniciarRechazo,
   highlightZero,
   frentes,
+  onGuardarAsignaciones,
 }) => {
   const frentesById = useMemo(() => {
     const map = new Map();
@@ -112,6 +113,7 @@ const Asignaciones = ({
   }, [frentes]);
   const [visibleModal, setVisibleModal] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   // Tooltip state
   const [customTooltip, setCustomTooltip] = useState({ text: "", x: 0, y: 0, visible: false });
@@ -541,7 +543,8 @@ const Asignaciones = ({
           <div className="flex justify-content-end gap-2">
             <Boton
               actionType="guardar"
-              onClick={() => {
+              loading={saving}
+              onClick={async () => {
                 if (editingIndex !== null) {
                   const currentItem = formik.values.asignaciones[editingIndex];
                   if (!currentItem || !currentItem.IdSubFrente || !currentItem.IdConsultor) {
@@ -551,6 +554,17 @@ const Asignaciones = ({
                       detail: "Por favor seleccione un Subfrente y un Consultor para guardar la asignación.",
                       life: 5000
                     });
+                    return;
+                  }
+                  if (onGuardarAsignaciones) {
+                    setSaving(true);
+                    try {
+                      await onGuardarAsignaciones(formik.values.asignaciones);
+                      setVisibleModal(false);
+                      setEditingIndex(null);
+                    } finally {
+                      setSaving(false);
+                    }
                     return;
                   }
                   formik.handleSubmit();

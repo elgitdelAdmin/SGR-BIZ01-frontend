@@ -17,7 +17,7 @@ import { ListarConsultores, ObtenerConsultor } from "../../service/ConsultorServ
 import { ConfirmDialog, confirmDialog } from "primereact/confirmdialog"; // For confirmDialog method
 import { formatDate } from "../../helpers/helpers";
 import { Divider } from "primereact/divider";
-import { ListarParametros, ListarPais, ListarFrentes, RegistrarTiket, ObtenerTicket, ActualizarTicket, ListarGestorConsultoria, ListarGestorCuenta, DescargarArchivoTicket } from "../../service/TiketService";
+import { ListarParametros, ListarPais, ListarFrentes, RegistrarTiket, ObtenerTicket, ActualizarTicket, ListarGestorConsultoria, ListarGestorCuenta, DescargarArchivoTicket, ActualizarEspecializacionesTicket, ObtenerEspecializacionesTicket, ActualizarAsignacionesTicket, ObtenerAsignacionesTicket } from "../../service/TiketService";
 import { ListarGestores, ListarGestoresPorRolSocio } from "../../service/GestorService";
 import { ListarEmpresasporRol } from "../../service/EmpresaService";
 import { Button } from 'primereact/button';
@@ -419,6 +419,154 @@ const Editar = () => {
     return local.toISOString().slice(0, 19); // corta la "Z" (evita UTC)
   }
 
+  const parseHorasToDecimal = (val) => {
+    if (typeof val === 'number') return val;
+    if (!val) return 0;
+    const str = String(val);
+    if (str.includes(':')) {
+      const [h, m] = str.split(':');
+      return Number(h) + (Number(m) / 60);
+    }
+    return Number(str.replace(',', '.')) || 0;
+  };
+
+  const formatHorasToHHMM = (hVal) => {
+    if (typeof hVal === "string" && hVal.includes(":")) return hVal;
+    if (hVal !== null && hVal !== undefined && !isNaN(Number(hVal))) {
+      const totalMins = Math.round(Number(hVal) * 60);
+      const hh = Math.floor(totalMins / 60);
+      const mm = totalMins % 60;
+      return `${hh}:${String(mm).padStart(2, "0")}`;
+    }
+    return "0:00";
+  };
+
+  const mapearFrenteSubFrentesDesdeApi = (lista) => (lista || []).map((fsf) => {
+    const detallesPlan = fsf.detallePlanificacionConsultor || fsf.DetallePlanificacionConsultor || [];
+    return {
+      ...fsf,
+      _uid: fsf.id > 0 ? `db_${fsf.id}` : generateUUID(),
+      DetallePlanificacionConsultor: detallesPlan.map((d) => ({
+        FechaInicio: (d.fechaInicio || d.FechaInicio) ? new Date(d.fechaInicio || d.FechaInicio) : null,
+        FechaFin: (d.fechaFin || d.FechaFin) ? new Date(d.fechaFin || d.FechaFin) : null,
+        Horas: formatHorasToHHMM(d.horas ?? d.Horas),
+        Descripcion: d.descripcion ?? d.Descripcion ?? "",
+        Activo: (d.activo !== undefined ? d.activo : d.Activo) !== false,
+        IdTicketFrenteSubFrente: d.idTicketFrenteSubFrente ?? d.IdTicketFrenteSubFrente ?? fsf.id ?? 0,
+        IdTicketConsultorAsignacion: d.idTicketConsultorAsignacion ?? d.IdTicketConsultorAsignacion ?? 0,
+        Id: d.id ?? d.Id ?? 0,
+        IdTipoActividad: d.idTipoActividad ?? d.IdTipoActividad ?? 0
+      }))
+    };
+  });
+
+  const mapearAsignacionesDesdeApi = (listaAsignaciones, listaFrentes) => (listaAsignaciones || []).map((a) => {
+    const fsfId = a.idTicketFrenteSubFrente || a.IdTicketFrenteSubFrente || 0;
+    let linkedFsf = fsfId > 0
+      ? (listaFrentes || []).find((f) => (f.id || f.Id) === fsfId)
+      : null;
+    if (!linkedFsf && (a.idSubFrente || a.IdSubFrente)) {
+      linkedFsf = (listaFrentes || []).find(
+        (f) => (f.activo !== false && f.Activo !== false) && Number(f.idSubFrente || f.IdSubFrente) === Number(a.idSubFrente || a.IdSubFrente)
+      );
+    }
+    const frenteSubFrenteUid = linkedFsf ? ((linkedFsf.id || linkedFsf.Id) > 0 ? `db_${linkedFsf.id || linkedFsf.Id}` : linkedFsf._uid) : (a._frenteSubFrenteUid || null);
+    const detallesTareas = a.detalleTareasConsultor || a.DetalleTareasConsultor || [];
+
+    return {
+      idUnico: (a.id || a.Id) > 0 ? (a.id || a.Id).toString() : (a.idUnico || generateUUID()),
+      Id: a.id || a.Id || 0,
+      IdSubFrente: a.idSubFrente || a.IdSubFrente,
+      IdConsultor: a.idConsultor || a.IdConsultor,
+      IdTipoActividad: a.idTipoActividad || a.IdTipoActividad,
+      IdTicketFrenteSubFrente: fsfId > 0 ? fsfId : (linkedFsf ? (linkedFsf.id || linkedFsf.Id) : 0),
+      _frenteSubFrenteUid: frenteSubFrenteUid,
+      FechaAsignacion: a.fechaAsignacion || a.FechaAsignacion,
+      FechaDesasignacion: a.fechaDesasignacion || a.FechaDesasignacion,
+      Activo: (a.activo !== undefined ? a.activo : a.Activo) !== false,
+      Rechazado: (a.rechazado !== undefined ? a.rechazado : a.Rechazado) || false,
+      MotivoRechazo: a.motivoRechazo || a.MotivoRechazo || "",
+      FechaRechazo: a.fechaRechazo || a.FechaRechazo || null,
+      DetalleTareasConsultor: detallesTareas.map((d) => ({
+        FechaInicio: d.fechaInicio || d.FechaInicio,
+        FechaFin: d.fechaFin || d.FechaFin,
+        Horas: formatHorasToHHMM(d.horas ?? d.Horas),
+        Descripcion: d.descripcion ?? d.Descripcion ?? "",
+        Activo: (d.activo !== undefined ? d.activo : d.Activo) !== false,
+        IdTicketConsultorAsignacion: d.idTicketConsultorAsignacion ?? d.IdTicketConsultorAsignacion ?? 0,
+        Id: d.id ?? d.Id ?? 0,
+        IdTipoActividad: d.idTipoActividad ?? d.IdTipoActividad ?? 0
+      })),
+      esPlaceholder: a.esPlaceholder !== undefined ? a.esPlaceholder : (Number(a.idConsultor || a.IdConsultor) === 0)
+    };
+  });
+
+  const construirAsignacionesPayload = (asignaciones, frenteSubFrentes) => (asignaciones || [])
+    .filter(a => {
+      if (Number(a.Id) === 0 && a.Activo === false) return false;
+      if (a.Activo !== false) return true;
+      return Number(a.Id) > 0 && a.Activo === false;
+    })
+    .map(a => {
+      let resolvedFrenteSubFrenteId = a.IdTicketFrenteSubFrente || null;
+      if (a._frenteSubFrenteUid && !resolvedFrenteSubFrenteId) {
+        const linkedFsf = (frenteSubFrentes || []).find((f) => f._uid === a._frenteSubFrenteUid);
+        if (linkedFsf && linkedFsf.id > 0) {
+          resolvedFrenteSubFrenteId = linkedFsf.id;
+        }
+      }
+
+      const detalleTareas = (a.DetalleTareasConsultor || []).map(t => ({
+        id: t.Id,
+        idTicketConsultorAsignacion: t.IdTicketConsultorAsignacion,
+        idTipoActividad: t.IdTipoActividad,
+        fechaInicio: t.FechaInicio ? toLocalISOString(t.FechaInicio) : null,
+        fechaFin: t.FechaFin ? toLocalISOString(t.FechaFin) : null,
+        horas: parseHorasToDecimal(t.Horas),
+        descripcion: t.Descripcion,
+        activo: t.Activo
+      }));
+
+      return {
+        id: a.Id,
+        idConsultor: a.IdConsultor,
+        idTipoActividad: a.IdTipoActividad,
+        idFrente: a.IdFrente,
+        idSubFrente: a.IdSubFrente,
+        idTicketFrenteSubFrente: resolvedFrenteSubFrenteId,
+        fechaAsignacion: a.FechaAsignacion ? toLocalISOString(a.FechaAsignacion) : null,
+        fechaDesasignacion: a.FechaDesasignacion ? toLocalISOString(a.FechaDesasignacion) : null,
+        activo: a.Activo !== false,
+        rechazado: a.Rechazado || false,
+        motivoRechazo: a.MotivoRechazo || null,
+        fechaRechazo: a.FechaRechazo ? (typeof a.FechaRechazo === "string" ? a.FechaRechazo : toLocalISOString(a.FechaRechazo)) : null,
+        detalleTareasConsultor: detalleTareas
+      };
+    });
+
+  const construirFrentesPayload = (frenteSubFrentes) => (frenteSubFrentes || []).map(e => ({
+    id: Number(e.id),
+    idFrente: Number(e.idFrente),
+    idSubFrente: Number(e.idSubFrente),
+    cantidad: e.cantidad,
+    fechaInicio: e.fechaInicio ? toLocalISOString(e.fechaInicio) : null,
+    fechaFin: e.fechaFin ? toLocalISOString(e.fechaFin) : null,
+    activo: e.activo,
+    descripcion: e.descripcion,
+    usuarioActualizacion: window.localStorage.getItem("username"),
+    detallePlanificacionConsultor: (e.DetallePlanificacionConsultor || []).map(p => ({
+      id: p.Id,
+      idTicketConsultorAsignacion: p.IdTicketConsultorAsignacion || null,
+      idTicketFrenteSubFrente: p.IdTicketFrenteSubFrente,
+      idTipoActividad: p.IdTipoActividad,
+      fechaInicio: p.FechaInicio ? toLocalISOString(p.FechaInicio) : null,
+      fechaFin: p.FechaFin ? toLocalISOString(p.FechaFin) : null,
+      horas: parseHorasToDecimal(p.Horas),
+      descripcion: p.Descripcion,
+      activo: p.Activo
+    }))
+  }));
+
   const schema = Yup.object().shape({
 
     codTicketInterno: Yup.string().required("Código interno es obligatorio"),
@@ -515,90 +663,8 @@ const Editar = () => {
         activo: true,
         descripcion: ""
       },
-      frenteSubFrentes: persona ? (persona.frenteSubFrentes || persona.FrenteSubFrentes || []).map((fsf) => {
-        const detallesPlan = fsf.detallePlanificacionConsultor || fsf.DetallePlanificacionConsultor || [];
-        return {
-          ...fsf,
-          _uid: fsf.id > 0 ? `db_${fsf.id}` : generateUUID(),
-          DetallePlanificacionConsultor: detallesPlan.map((d) => {
-            const hVal = d.horas ?? d.Horas;
-            let hStr = "0:00";
-            if (typeof hVal === "string" && hVal.includes(":")) {
-              hStr = hVal;
-            } else if (hVal !== null && hVal !== undefined && !isNaN(Number(hVal))) {
-              const totalMins = Math.round(Number(hVal) * 60);
-              const hh = Math.floor(totalMins / 60);
-              const mm = totalMins % 60;
-              hStr = `${hh}:${String(mm).padStart(2, "0")}`;
-            }
-            return {
-              FechaInicio: (d.fechaInicio || d.FechaInicio) ? new Date(d.fechaInicio || d.FechaInicio) : null,
-              FechaFin: (d.fechaFin || d.FechaFin) ? new Date(d.fechaFin || d.FechaFin) : null,
-              Horas: hStr,
-              Descripcion: d.descripcion ?? d.Descripcion ?? "",
-              Activo: (d.activo !== undefined ? d.activo : d.Activo) !== false,
-              IdTicketFrenteSubFrente: d.idTicketFrenteSubFrente ?? d.IdTicketFrenteSubFrente ?? fsf.id ?? 0,
-              IdTicketConsultorAsignacion: d.idTicketConsultorAsignacion ?? d.IdTicketConsultorAsignacion ?? 0,
-              Id: d.id ?? d.Id ?? 0,
-              IdTipoActividad: d.idTipoActividad ?? d.IdTipoActividad ?? 0
-            };
-          })
-        };
-      }) : [],
-      asignaciones: persona ? ((persona.consultorAsignaciones || persona.ConsultorAsignaciones || []).map((a) => {
-        // Vincular la asignación a su especialización por IdTicketFrenteSubFrente
-        const fsfId = a.idTicketFrenteSubFrente || a.IdTicketFrenteSubFrente || 0;
-        let linkedFsf = fsfId > 0
-          ? (persona.frenteSubFrentes || persona.FrenteSubFrentes || []).find((f) => (f.id || f.Id) === fsfId)
-          : null;
-        if (!linkedFsf && (a.idSubFrente || a.IdSubFrente)) {
-          linkedFsf = (persona.frenteSubFrentes || persona.FrenteSubFrentes || []).find(
-            (f) => (f.activo !== false && f.Activo !== false) && Number(f.idSubFrente || f.IdSubFrente) === Number(a.idSubFrente || a.IdSubFrente)
-          );
-        }
-        const frenteSubFrenteUid = linkedFsf ? ((linkedFsf.id || linkedFsf.Id) > 0 ? `db_${linkedFsf.id || linkedFsf.Id}` : linkedFsf._uid) : (a._frenteSubFrenteUid || null);
-
-        const detallesTareas = a.detalleTareasConsultor || a.DetalleTareasConsultor || [];
-
-        return {
-          idUnico: (a.id || a.Id) > 0 ? (a.id || a.Id).toString() : (a.idUnico || generateUUID()),
-          Id: a.id || a.Id || 0,
-          IdSubFrente: a.idSubFrente || a.IdSubFrente,
-          IdConsultor: a.idConsultor || a.IdConsultor,
-          IdTipoActividad: a.idTipoActividad || a.IdTipoActividad,
-          IdTicketFrenteSubFrente: fsfId > 0 ? fsfId : (linkedFsf ? (linkedFsf.id || linkedFsf.Id) : 0),
-          _frenteSubFrenteUid: frenteSubFrenteUid,
-          FechaAsignacion: a.fechaAsignacion || a.FechaAsignacion,
-          FechaDesasignacion: a.fechaDesasignacion || a.FechaDesasignacion,
-          Activo: (a.activo !== undefined ? a.activo : a.Activo) !== false,
-          Rechazado: (a.rechazado !== undefined ? a.rechazado : a.Rechazado) || false,
-          MotivoRechazo: a.motivoRechazo || a.MotivoRechazo || "",
-          FechaRechazo: a.fechaRechazo || a.FechaRechazo || null,
-          DetalleTareasConsultor: detallesTareas.map((d) => {
-            const hVal = d.horas ?? d.Horas;
-            let hStr = "0:00";
-            if (typeof hVal === "string" && hVal.includes(":")) {
-              hStr = hVal;
-            } else if (hVal !== null && hVal !== undefined && !isNaN(Number(hVal))) {
-              const totalMins = Math.round(Number(hVal) * 60);
-              const hh = Math.floor(totalMins / 60);
-              const mm = totalMins % 60;
-              hStr = `${hh}:${String(mm).padStart(2, "0")}`;
-            }
-            return {
-              FechaInicio: d.fechaInicio || d.FechaInicio,
-              FechaFin: d.fechaFin || d.FechaFin,
-              Horas: hStr,
-              Descripcion: d.descripcion ?? d.Descripcion ?? "",
-              Activo: (d.activo !== undefined ? d.activo : d.Activo) !== false,
-              IdTicketConsultorAsignacion: d.idTicketConsultorAsignacion ?? d.IdTicketConsultorAsignacion ?? 0,
-              Id: d.id ?? d.Id ?? 0,
-              IdTipoActividad: d.idTipoActividad ?? d.IdTipoActividad ?? 0
-            };
-          }),
-          esPlaceholder: a.esPlaceholder !== undefined ? a.esPlaceholder : (Number(a.idConsultor || a.IdConsultor) === 0)
-        };
-      })) : [],
+      frenteSubFrentes: persona ? mapearFrenteSubFrentesDesdeApi(persona.frenteSubFrentes || persona.FrenteSubFrentes) : [],
+      asignaciones: persona ? mapearAsignacionesDesdeApi(persona.consultorAsignaciones || persona.ConsultorAsignaciones, persona.frenteSubFrentes || persona.FrenteSubFrentes) : [],
       usuarioCreacion: persona?.usuarioCreacion || window.localStorage.getItem("username"),
       nombrePersonaResponsable: "",
 
@@ -668,94 +734,8 @@ const Editar = () => {
         Link: (r.Url ?? r.Link ?? "").trim(),
       })).filter(x => x.Link);
 
-      // Helper para convertir HH:MM a Decimal antes de guardar en BD
-      const parseHorasToDecimal = (val) => {
-        if (typeof val === 'number') return val;
-        if (!val) return 0;
-        const str = String(val);
-        if (str.includes(':')) {
-          const [h, m] = str.split(':');
-          return Number(h) + (Number(m) / 60);
-        }
-        return Number(str.replace(',', '.')) || 0;
-      };
-
-      // 1) Construye payload limpio
-      const asignacionesPayload = (values.asignaciones || [])
-        .filter(a => {
-          // ❌ NO mandar filas NUEVAS (Id=0) que se eliminaron en el front (Activo=false)
-          if (Number(a.Id) === 0 && a.Activo === false) return false;
-
-          // ✅ mandar activas (Id=0 o Id>0)
-          if (a.Activo !== false) return true;
-
-          // ✅ mandar eliminadas SOLO si existían en BD (Id>0)
-          return Number(a.Id) > 0 && a.Activo === false;
-        })
-        .map(a => {
-          // Resolver IdTicketFrenteSubFrente desde _frenteSubFrenteUid
-          let resolvedFrenteSubFrenteId = a.IdTicketFrenteSubFrente || null;
-          if (a._frenteSubFrenteUid && !resolvedFrenteSubFrenteId) {
-            // Buscar en frenteSubFrentes el que tenga este _uid
-            const linkedFsf = (values.frenteSubFrentes || []).find(
-              (f) => f._uid === a._frenteSubFrenteUid
-            );
-            if (linkedFsf && linkedFsf.id > 0) {
-              resolvedFrenteSubFrenteId = linkedFsf.id;
-            }
-          }
-
-          // Mapear todas las tareas a camelCase
-          const detalleTareas = (a.DetalleTareasConsultor || []).map(t => ({
-            id: t.Id,
-            idTicketConsultorAsignacion: t.IdTicketConsultorAsignacion,
-            idTipoActividad: t.IdTipoActividad,
-            fechaInicio: t.FechaInicio ? toLocalISOString(t.FechaInicio) : null,
-            fechaFin: t.FechaFin ? toLocalISOString(t.FechaFin) : null,
-            horas: parseHorasToDecimal(t.Horas),
-            descripcion: t.Descripcion,
-            activo: t.Activo
-          }));
-
-          return {
-            id: a.Id,
-            idConsultor: a.IdConsultor,
-            idTipoActividad: a.IdTipoActividad,
-            idFrente: a.IdFrente,
-            idSubFrente: a.IdSubFrente,
-            idTicketFrenteSubFrente: resolvedFrenteSubFrenteId,
-            fechaAsignacion: a.FechaAsignacion ? toLocalISOString(a.FechaAsignacion) : null,
-            fechaDesasignacion: a.FechaDesasignacion ? toLocalISOString(a.FechaDesasignacion) : null,
-            activo: a.Activo !== false,
-            rechazado: a.Rechazado || false,
-            motivoRechazo: a.MotivoRechazo || null,
-            fechaRechazo: a.FechaRechazo ? (typeof a.FechaRechazo === "string" ? a.FechaRechazo : toLocalISOString(a.FechaRechazo)) : null,
-            detalleTareasConsultor: detalleTareas
-          };
-        });
-
-      const frenteSubFrentesPayload = values.frenteSubFrentes.map(e => ({
-        id: Number(e.id),
-        idFrente: Number(e.idFrente),
-        idSubFrente: Number(e.idSubFrente),
-        cantidad: e.cantidad,
-        fechaInicio: e.fechaInicio ? toLocalISOString(e.fechaInicio) : null,
-        fechaFin: e.fechaFin ? toLocalISOString(e.fechaFin) : null,
-        activo: e.activo,
-        descripcion: e.descripcion,
-        usuarioActualizacion: window.localStorage.getItem("username"),
-        detallePlanificacionConsultor: (e.DetallePlanificacionConsultor || []).map(p => ({
-          id: p.Id,
-          idTicketConsultorAsignacion: p.IdTicketConsultorAsignacion || null,
-          idTicketFrenteSubFrente: p.IdTicketFrenteSubFrente,
-          idTipoActividad: p.IdTipoActividad,
-          fechaInicio: p.FechaInicio ? toLocalISOString(p.FechaInicio) : null,
-          fechaFin: p.FechaFin ? toLocalISOString(p.FechaFin) : null,
-          horas: parseHorasToDecimal(p.Horas),
-          descripcion: p.Descripcion,
-          activo: p.Activo
-        }))
-      }));
+      const asignacionesPayload = construirAsignacionesPayload(values.asignaciones, values.frenteSubFrentes);
+      const frenteSubFrentesPayload = construirFrentesPayload(values.frenteSubFrentes);
 
       const ticketData = {
         codTicketInterno: values.codTicketInterno,
@@ -1182,16 +1162,21 @@ const Editar = () => {
     ActualizarTicket({ ticketData, idTicket })
       .then((data) => {
         formik.setSubmitting(false);
+        if (data) {
+          const frentesActualizados = mapearFrenteSubFrentesDesdeApi(data.frenteSubFrentes || data.FrenteSubFrentes);
+          const asignacionesActualizadas = mapearAsignacionesDesdeApi(data.consultorAsignaciones || data.ConsultorAsignaciones, data.frenteSubFrentes || data.FrenteSubFrentes);
+          formik.setFieldValue("frenteSubFrentes", frentesActualizados);
+          formik.setFieldValue("asignaciones", asignacionesActualizadas);
+          if (data.idEstadoTicket) {
+            formik.setFieldValue("idEstadoTicket", data.idEstadoTicket);
+          }
+        }
         toast.current.show({
           severity: "success",
           summary: "Éxito",
           detail: "Registro actualizado exitosamente.",
-          life: 7000,
+          life: 5000,
         });
-        setTimeout(() => {
-          window.location.reload(); // 🔄 Recarga la página completa
-        }, 1000);
-
       })
       .catch((errors) => {
         toast.current.show({
@@ -1202,6 +1187,77 @@ const Editar = () => {
         });
         formik.setSubmitting(false);
       });
+  };
+
+  const guardarEspecializacionesParcial = async (frenteSubFrentesActualizados, asignacionesOpcionales) => {
+    const idTicket = Number(id || persona?.id);
+    if (!idTicket) return;
+
+    const usuario = window.localStorage.getItem("username") || "admin";
+    try {
+      await ActualizarEspecializacionesTicket({
+        idTicket,
+        frenteSubFrentes: construirFrentesPayload(frenteSubFrentesActualizados),
+        usuarioActualizacion: usuario,
+      });
+
+      const listaFrentes = await ObtenerEspecializacionesTicket(idTicket);
+      const frentesMapeados = mapearFrenteSubFrentesDesdeApi(listaFrentes);
+      formik.setFieldValue("frenteSubFrentes", frentesMapeados);
+
+      if (asignacionesOpcionales) {
+        formik.setFieldValue("asignaciones", asignacionesOpcionales);
+      }
+
+      toast.current.show({
+        severity: "success",
+        summary: "Éxito",
+        detail: "Especializaciones actualizadas correctamente.",
+        life: 4000,
+      });
+    } catch (error) {
+      toast.current.show({
+        severity: "error",
+        summary: "Error",
+        detail: error.message || "Error al actualizar especializaciones.",
+        life: 6000,
+      });
+      throw error;
+    }
+  };
+
+  const guardarAsignacionesParcial = async (asignacionesActualizadas) => {
+    const idTicket = Number(id || persona?.id);
+    if (!idTicket) return;
+
+    const usuario = window.localStorage.getItem("username") || "admin";
+    try {
+      await ActualizarAsignacionesTicket({
+        idTicket,
+        consultorAsignaciones: construirAsignacionesPayload(asignacionesActualizadas, formik.values.frenteSubFrentes),
+        idGestorConsultoria: formik.values.idGestorConsultoria ? Number(formik.values.idGestorConsultoria) : null,
+        usuarioActualizacion: usuario,
+      });
+
+      const listaAsignaciones = await ObtenerAsignacionesTicket(idTicket);
+      const asignacionesMapeadas = mapearAsignacionesDesdeApi(listaAsignaciones, formik.values.frenteSubFrentes);
+      formik.setFieldValue("asignaciones", asignacionesMapeadas);
+
+      toast.current.show({
+        severity: "success",
+        summary: "Éxito",
+        detail: "Asignaciones actualizadas correctamente.",
+        life: 4000,
+      });
+    } catch (error) {
+      toast.current.show({
+        severity: "error",
+        summary: "Error",
+        detail: error.message || "Error al actualizar asignaciones.",
+        life: 6000,
+      });
+      throw error;
+    }
   };
 
   const confirmarEliminacion = (rowData) => {
@@ -1906,6 +1962,7 @@ const Editar = () => {
                       parametros={parametros}
                       codFrentes={codFrentes}
                       highlightWarning={mostrarAlertaSinEspecializaciones || mostrarAlertaSinPlanificacion}
+                      onGuardarEspecializaciones={modoEdicion ? guardarEspecializacionesParcial : undefined}
                     />
                   </>
                 )}
@@ -1933,6 +1990,7 @@ const Editar = () => {
                       removeRow={removeRow}
                       highlightZero={mostrarAlertaSinHorasEdit}
                       frentes={frentes}
+                      onGuardarAsignaciones={modoEdicion ? guardarAsignacionesParcial : undefined}
                     />
                   </>
                 )}

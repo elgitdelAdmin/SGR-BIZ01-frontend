@@ -68,11 +68,13 @@ const Especializaciones = ({
   parametros,
   codFrentes,
   highlightWarning,
+  onGuardarEspecializaciones,
 }) => {
   const [subfrentes, setSubfrentes] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [frentesList, setFrentesList] = useState([]);
   const [consultoresList, setConsultoresList] = useState([]);
+  const [saving, setSaving] = useState(false);
 
   // Tooltip state
   const [customTooltip, setCustomTooltip] = useState({ text: "", x: 0, y: 0, visible: false });
@@ -194,9 +196,13 @@ const Especializaciones = ({
           );
         }
 
-        setTimeout(() => {
-          formik.handleSubmit();
-        }, 100);
+        if (onGuardarEspecializaciones) {
+          onGuardarEspecializaciones(nuevas, nuevasAsig);
+        } else {
+          setTimeout(() => {
+            formik.handleSubmit();
+          }, 100);
+        }
       },
     });
   };
@@ -301,8 +307,7 @@ const Especializaciones = ({
     } else {
       // Generar un _uid único para esta nueva especialización
       const nuevaUid = generateUUID();
-
-      formik.setFieldValue("frenteSubFrentes", [
+      const nuevasEspecializaciones = [
         ...especializacionesActuales,
         {
           id: Number(nueva.id || 0),
@@ -316,7 +321,10 @@ const Especializaciones = ({
           _uid: nuevaUid,
           DetallePlanificacionConsultor: [],
         },
-      ]);
+      ];
+
+      especializacionesActuales.splice(0, especializacionesActuales.length, ...nuevasEspecializaciones);
+      formik.setFieldValue("frenteSubFrentes", nuevasEspecializaciones);
 
       setSubfrentesSeleccionados((prev) => {
         const yaEsta = prev.some((sf) => String(sf.idSubFrente) === String(nueva.idSubFrente));
@@ -373,7 +381,7 @@ const Especializaciones = ({
 
     setSubfrentes([]);
     setEditingIndex(null);
-    return true;
+    return especializacionesActuales;
   };
 
   const handleCloseModal = () => {
@@ -392,9 +400,19 @@ const Especializaciones = ({
     setEditingIndex(null);
   };
 
-  const handleGuardar = () => {
-    const ok = agregarEspecializacion();
-    if (ok) {
+  const handleGuardar = async () => {
+    const nuevasEspecializaciones = agregarEspecializacion();
+    if (!nuevasEspecializaciones) return;
+
+    if (onGuardarEspecializaciones) {
+      setSaving(true);
+      try {
+        await onGuardarEspecializaciones(nuevasEspecializaciones);
+        setVisibleModal(false);
+      } finally {
+        setSaving(false);
+      }
+    } else {
       setVisibleModal(false);
       formik.handleSubmit();
     }
@@ -404,6 +422,7 @@ const Especializaciones = ({
     <div className="flex justify-content-end gap-2">
       <Boton
         actionType="guardar"
+        loading={saving}
         onClick={handleGuardar}
       />
       <Boton

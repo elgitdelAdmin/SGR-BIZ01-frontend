@@ -107,6 +107,62 @@ export const ActualizarTicket = ({ ticketData, idTicket }) => {
     });
 };
 
+export const ObtenerEspecializacionesTicket = (idTicket) => {
+  return apiFetch(`${ENDPOINT}/api/Ticket/${idTicket}/especializaciones`, {
+    method: "GET",
+    headers: { "Accept": "application/json" },
+  })
+    .then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || "Error al obtener especializaciones del ticket");
+      return body.data ?? body;
+    });
+};
+
+export const ActualizarEspecializacionesTicket = ({ idTicket, frenteSubFrentes, usuarioActualizacion }) => {
+  return apiFetch(`${ENDPOINT}/api/Ticket/${idTicket}/especializaciones`, {
+    method: "PUT",
+    headers: {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ frenteSubFrentes, usuarioActualizacion }),
+  })
+    .then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || "Error al actualizar especializaciones");
+      return body.data ?? body;
+    });
+};
+
+export const ObtenerAsignacionesTicket = (idTicket) => {
+  return apiFetch(`${ENDPOINT}/api/Ticket/${idTicket}/asignaciones`, {
+    method: "GET",
+    headers: { "Accept": "application/json" },
+  })
+    .then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || "Error al obtener asignaciones del ticket");
+      return body.data ?? body;
+    });
+};
+
+export const ActualizarAsignacionesTicket = ({ idTicket, consultorAsignaciones, idGestorConsultoria, usuarioActualizacion }) => {
+  return apiFetch(`${ENDPOINT}/api/Ticket/${idTicket}/asignaciones`, {
+    method: "PUT",
+    headers: {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ consultorAsignaciones, idGestorConsultoria, usuarioActualizacion }),
+  })
+    .then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || "Error al actualizar asignaciones");
+      return body.data ?? body;
+    });
+};
+
 export const ListarTicket = async ({ idUser, codRol }) => {
   const idSocio = window.localStorage.getItem("idsocio");
   return await apiFetch(`${ENDPOINT}/api/Ticket/user/${idUser}/rol/${codRol}?idSocio=${idSocio || ''}`, {
